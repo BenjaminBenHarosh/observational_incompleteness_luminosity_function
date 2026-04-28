@@ -9,6 +9,7 @@ def filter_assignment_quality(
     r_mag: np.ndarray,
     redshift: np.ndarray,
     redshift_error: np.ndarray,
+    min_r_mag: float = 0.0,
     max_r_mag: float = 21.0,
     min_redshift: float = 0.01,
     max_redshift_error: float = 0.001,
@@ -17,12 +18,14 @@ def filter_assignment_quality(
     Apply assignment selection criteria.
 
     Keeps galaxies with:
+    - r_mag >= min_r_mag
     - r_mag <= 21
     - redshift >= 0.01
     - redshift_error <= max_redshift_error
     """
     return (
-        (r_mag <= max_r_mag)
+        (r_mag >= min_r_mag)
+        & (r_mag <= max_r_mag)
         & (redshift >= min_redshift)
         & (redshift_error <= max_redshift_error)
     )

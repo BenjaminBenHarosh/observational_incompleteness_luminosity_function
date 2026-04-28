@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
-from .fitting import bootstrap_ci, fit_schechter_bin
+from .fitting import FitQuality, bootstrap_ci, fit_quality_metrics, fit_schechter_bin, fit_schechter_bin_with_m0
 from .io import load_cleaned_table, load_sdss_csv
 from .plotting import (
     plot_bin_hist_with_fits,
@@ -16,6 +16,7 @@ from .plotting import (
     plot_eda_scatter,
     plot_model_sweeps,
     plot_parameter_evolution,
+    resolve_hist_bins,
 )
 from .propagation import propagated_abs_mag_sigma_from_redshift, representative_bin_redshift_error
 from .reporting import dataset_summary, write_json, write_rows, write_run_manifest
@@ -43,6 +44,18 @@ class BinSummary:
     m0_used: float
     z_median: float
     zerr_median: float
+    nll_plain: float
+    aic_plain: float
+    bic_plain: float
+    ks_plain: float
+    rmse_plain: float
+    nll_inc: float
+    aic_inc: float
+    bic_inc: float
+    ks_inc: float
+    rmse_inc: float
+    delta_aic_inc_minus_plain: float
+    delta_bic_inc_minus_plain: float
 
 
 def _adaptive_m0(z_mid: float, base_m0: float, highz_m0: float, threshold: float = 0.3) -> float:
@@ -60,6 +73,7 @@ def run_pipeline(
     z_min: float = 0.0,
     z_max: float = 0.5,
     z_bin_edges: str | None = None,
+    min_r_mag: float = 0.0,
     max_r_mag: float = 21.0,
     min_redshift: float = 0.01,
     max_redshift_error: float = 0.001,
@@ -69,6 +83,9 @@ def run_pipeline(
     random_seed: int = 7,
     generate_eda: bool = True,
     generate_model_plots: bool = True,
+    incompleteness_mode: str = "adaptive",
+    m0_bounds: tuple[float, float] = (15.0, 21.0),
+    hist_bin_rule: str = "sturges",
 ) -> list[BinSummary]:
     """Run full report-aligned pipeline and export tables/plots."""
     logger.info("Loading data from {}", data_csv)
@@ -88,6 +105,8 @@ def run_pipeline(
 
     if run_mode not in {"from-raw", "from-cleaned"}:
         raise ValueError("run_mode must be one of: from-raw, from-cleaned")
+    if incompleteness_mode not in {"fixed", "adaptive", "fit-m0"}:
+        raise ValueError("incompleteness_mode must be one of: fixed, adaptive, fit-m0")
 
     if run_mode == "from-cleaned":
         cleaned_path = Path(cleaned_data) if cleaned_data else intermediate_dir / "cleaned_data.csv"
@@ -109,12 +128,14 @@ def run_pipeline(
                 xlabel="R magnitude",
                 title="Magnitude histogram before filtering",
                 output_path=eda_dir / "magnitude_before.png",
+                bin_rule=hist_bin_rule,
             )
             plot_eda_histogram(
                 redshift,
                 xlabel="Redshift",
                 title="Redshift histogram before filtering",
                 output_path=eda_dir / "redshift_before.png",
+                bin_rule=hist_bin_rule,
             )
             plot_eda_scatter(
                 redshift,
@@ -132,12 +153,14 @@ def run_pipeline(
                 ]
             )
 
-        keep_r = r_mag <= max_r_mag
+        keep_r_min = r_mag >= min_r_mag
+        keep_r_max = r_mag <= max_r_mag
         keep_z = redshift >= min_redshift
         keep_zerr = redshift_error <= max_redshift_error
-        mask = keep_r & keep_z & keep_zerr
+        mask = keep_r_min & keep_r_max & keep_z & keep_zerr
         outlier_counts = {
-            "removed_r_mag_gt_max": int((~keep_r).sum()),
+            "removed_r_mag_lt_min": int((~keep_r_min).sum()),
+            "removed_r_mag_gt_max": int((~keep_r_max).sum()),
             "removed_redshift_lt_min": int((~keep_z).sum()),
             "removed_redshift_error_gt_max": int((~keep_zerr).sum()),
             "removed_total": int((~mask).sum()),
@@ -184,12 +207,14 @@ def run_pipeline(
                 xlabel="R magnitude",
                 title="Magnitude histogram after filtering",
                 output_path=eda_dir / "magnitude_after.png",
+                bin_rule=hist_bin_rule,
             )
             plot_eda_histogram(
                 z_clean,
                 xlabel="Redshift",
                 title="Redshift histogram after filtering",
                 output_path=eda_dir / "redshift_after.png",
+                bin_rule=hist_bin_rule,
             )
             plot_eda_scatter(
                 z_clean,
@@ -221,10 +246,19 @@ def run_pipeline(
     for i, (mags, zvals, zerrs) in enumerate(zip(mag_subsets, z_subsets, zerr_subsets)):
         z_low, z_high = float(edges[i]), float(edges[i + 1])
         z_mid = (z_low + z_high) / 2.0
-        m0 = _adaptive_m0(z_mid, base_m0=base_m0, highz_m0=highz_m0) if use_adaptive_m0 else base_m0
+        if incompleteness_mode == "fixed":
+            m0 = base_m0
+        elif incompleteness_mode == "adaptive":
+            m0 = _adaptive_m0(z_mid, base_m0=base_m0, highz_m0=highz_m0) if use_adaptive_m0 else base_m0
+        else:
+            m0 = base_m0
 
         fit_plain = fit_schechter_bin(mags, with_incompleteness=False, m0=m0)
-        fit_inc = fit_schechter_bin(mags, with_incompleteness=True, m0=m0)
+        if incompleteness_mode == "fit-m0":
+            fit_inc = fit_schechter_bin_with_m0(mags, m0_init=m0, m0_bounds=m0_bounds)
+            m0 = fit_inc.m0
+        else:
+            fit_inc = fit_schechter_bin(mags, with_incompleteness=True, m0=m0)
         logger.debug(
             "Bin {} [{:.2f}, {:.2f}] n={} m0={:.1f} plain_ok={} inc_ok={}",
             i,
@@ -237,6 +271,24 @@ def run_pipeline(
         )
         ci_plain = bootstrap_ci(mags, with_incompleteness=False, m0=m0, n_boot=n_boot, random_seed=random_seed)
         ci_inc = bootstrap_ci(mags, with_incompleteness=True, m0=m0, n_boot=n_boot, random_seed=random_seed)
+        quality_plain = _safe_quality(
+            mags,
+            alpha=fit_plain.alpha,
+            m_star=fit_plain.m_star,
+            with_incompleteness=False,
+            m0=m0,
+            n_params=2,
+            n_bins_hist=resolve_hist_bins(mags, hist_bin_rule),
+        )
+        quality_inc = _safe_quality(
+            mags,
+            alpha=fit_inc.alpha,
+            m_star=fit_inc.m_star,
+            with_incompleteness=True,
+            m0=m0,
+            n_params=(3 if incompleteness_mode == "fit-m0" else 2),
+            n_bins_hist=resolve_hist_bins(mags, hist_bin_rule),
+        )
 
         if fit_plain.success and fit_inc.success and len(mags) > 0:
             plot_bin_hist_with_fits(
@@ -248,6 +300,7 @@ def run_pipeline(
                 m0=m0,
                 output_path=fits_dir / f"bin_{i:02d}_fit.png",
                 title=f"z in [{z_low:.2f}, {z_high:.2f}]  n={len(mags)}  m0={m0:.1f}",
+                hist_bin_rule=hist_bin_rule,
             )
 
         z_med, zerr_med = representative_bin_redshift_error(zvals, zerrs)
@@ -273,10 +326,23 @@ def run_pipeline(
                 m0_used=m0,
                 z_median=z_med,
                 zerr_median=zerr_med,
+                nll_plain=quality_plain.nll,
+                aic_plain=quality_plain.aic,
+                bic_plain=quality_plain.bic,
+                ks_plain=quality_plain.ks_stat,
+                rmse_plain=quality_plain.rmse_density,
+                nll_inc=quality_inc.nll,
+                aic_inc=quality_inc.aic,
+                bic_inc=quality_inc.bic,
+                ks_inc=quality_inc.ks_stat,
+                rmse_inc=quality_inc.rmse_density,
+                delta_aic_inc_minus_plain=(quality_inc.aic - quality_plain.aic),
+                delta_bic_inc_minus_plain=(quality_inc.bic - quality_plain.bic),
             )
         )
     created_outputs.extend(str(p) for p in _write_summary_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _write_confidence_tables(output_dir, summaries, output_table_format))
+    created_outputs.extend(str(p) for p in _write_fit_quality_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _write_absolute_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _plot_summary_parameters(output_dir, summaries))
     write_run_manifest(
@@ -291,9 +357,13 @@ def run_pipeline(
             "z_min": z_min,
             "z_max": z_max,
             "z_bin_edges": z_bin_edges,
+            "min_r_mag": min_r_mag,
             "run_mode": run_mode,
             "output_table_format": output_table_format,
             "random_seed": random_seed,
+            "incompleteness_mode": incompleteness_mode,
+            "m0_bounds": [float(m0_bounds[0]), float(m0_bounds[1])],
+            "hist_bin_rule": hist_bin_rule,
         },
         outputs=created_outputs,
     )
@@ -326,6 +396,55 @@ def _write_confidence_tables(path: Path, summaries: list[BinSummary], table_form
             }
         )
     return write_rows(path / "bin_confidence_summary", rows, table_format)
+
+
+def _write_fit_quality_tables(path: Path, summaries: list[BinSummary], table_format: str) -> list[Path]:
+    rows: list[dict[str, float | int]] = []
+    for r in summaries:
+        rows.append(
+            {
+                "bin_index": r.bin_index,
+                "z_low": r.z_low,
+                "z_high": r.z_high,
+                "n": r.n,
+                "nll_plain": r.nll_plain,
+                "aic_plain": r.aic_plain,
+                "bic_plain": r.bic_plain,
+                "ks_plain": r.ks_plain,
+                "rmse_plain": r.rmse_plain,
+                "nll_inc": r.nll_inc,
+                "aic_inc": r.aic_inc,
+                "bic_inc": r.bic_inc,
+                "ks_inc": r.ks_inc,
+                "rmse_inc": r.rmse_inc,
+                "delta_aic_inc_minus_plain": r.delta_aic_inc_minus_plain,
+                "delta_bic_inc_minus_plain": r.delta_bic_inc_minus_plain,
+            }
+        )
+    return write_rows(path / "bin_fit_quality_summary", rows, table_format)
+
+
+def _safe_quality(
+    magnitudes: np.ndarray,
+    *,
+    alpha: float,
+    m_star: float,
+    with_incompleteness: bool,
+    m0: float,
+    n_params: int,
+    n_bins_hist: int,
+) -> FitQuality:
+    if len(magnitudes) == 0 or not np.isfinite(alpha) or not np.isfinite(m_star):
+        return FitQuality(nll=np.nan, aic=np.nan, bic=np.nan, ks_stat=np.nan, rmse_density=np.nan)
+    return fit_quality_metrics(
+        magnitudes,
+        alpha=alpha,
+        m_star=m_star,
+        with_incompleteness=with_incompleteness,
+        m0=m0,
+        n_params=n_params,
+        n_bins_hist=n_bins_hist,
+    )
 
 
 def _to_absolute_mstar(apparent_mstar: float, z_mid: float, h0: float = 70.0, c_km_s: float = 299792.458) -> float:

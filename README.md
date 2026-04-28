@@ -37,13 +37,16 @@ It is based on coursework material and includes:
    - `PYTHONPATH=src python -m incompleteness --z-bin-edges "0.0,0.05,0.1,0.2,0.35,0.5"`
 5. Optional rerun from pre-cleaned data:
    - `PYTHONPATH=src python -m incompleteness --run-mode from-cleaned --cleaned-data results/intermediate/cleaned_data.parquet`
+6. Optional incompleteness fit mode with free per-bin `m0`:
+   - `PYTHONPATH=src python -m incompleteness --incompleteness-mode fit-m0 --m0-min 15.0 --m0-max 21.0`
 6. Main outputs include:
    - `eda/` plots before/after filtering
    - `models/` parameter-sweep model plots
    - `fits/` per-redshift-bin fit overlays
    - `summaries/raw_summary.json` and `summaries/cleaned_summary.json`
-   - `bin_fit_summary.{csv,parquet}`, `bin_confidence_summary.{csv,parquet}`, `bin_absolute_summary.{csv,parquet}`
+   - `bin_fit_summary.{csv,parquet}`, `bin_confidence_summary.{csv,parquet}`, `bin_fit_quality_summary.{csv,parquet}`, `bin_absolute_summary.{csv,parquet}`
    - `run_manifest.json`
+   - fit overlays use Sturges histogram bins by default for report-style visualization
 7. Run the test suite:
    - `pytest`
 8. Optional: launch Jupyter for notebook exploration:

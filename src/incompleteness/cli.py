@@ -77,6 +77,7 @@ def _configure_logging(verbose: bool) -> None:
 )
 @click.option("--z-min", type=float, default=0.0, show_default=True, help="Minimum redshift for equal-width bins.")
 @click.option("--z-max", type=float, default=0.5, show_default=True, help="Maximum redshift for equal-width bins.")
+@click.option("--min-r-mag", type=float, default=0.0, show_default=True, help="Outlier cutoff: keep r_mag >= min-r-mag.")
 @click.option("--max-r-mag", type=float, default=21.0, show_default=True, help="Outlier cutoff: keep r_mag <= max-r-mag.")
 @click.option("--min-redshift", type=float, default=0.01, show_default=True, help="Outlier cutoff: keep redshift >= min-redshift.")
 @click.option(
@@ -107,6 +108,22 @@ def _configure_logging(verbose: bool) -> None:
     help="Tabular output format.",
 )
 @click.option("--random-seed", type=int, default=7, show_default=True, help="Random seed for bootstrap reproducibility.")
+@click.option(
+    "--incompleteness-mode",
+    type=click.Choice(["fixed", "adaptive", "fit-m0"]),
+    default="adaptive",
+    show_default=True,
+    help="How to set incompleteness m0 during fitting.",
+)
+@click.option("--m0-min", type=float, default=15.0, show_default=True, help="Lower bound for fitted m0 in fit-m0 mode.")
+@click.option("--m0-max", type=float, default=21.0, show_default=True, help="Upper bound for fitted m0 in fit-m0 mode.")
+@click.option(
+    "--hist-bin-rule",
+    type=click.Choice(["sturges"]),
+    default="sturges",
+    show_default=True,
+    help="Histogram bin rule for report-style visual diagnostics.",
+)
 @click.option("--no-eda", is_flag=True, default=False, help="Skip EDA plot generation.")
 @click.option("--no-model-plots", is_flag=True, default=False, help="Skip model sweep plot generation.")
 def cli(
@@ -121,6 +138,7 @@ def cli(
     z_bin_edges: str | None,
     z_min: float,
     z_max: float,
+    min_r_mag: float,
     max_r_mag: float,
     min_redshift: float,
     max_redshift_error: float,
@@ -128,6 +146,10 @@ def cli(
     cleaned_data: Path | None,
     output_table_format: str,
     random_seed: int,
+    incompleteness_mode: str,
+    m0_min: float,
+    m0_max: float,
+    hist_bin_rule: str,
     no_eda: bool,
     no_model_plots: bool,
 ) -> None:
@@ -156,6 +178,7 @@ def cli(
         z_min=z_min,
         z_max=z_max,
         z_bin_edges=z_bin_edges,
+        min_r_mag=min_r_mag,
         max_r_mag=max_r_mag,
         min_redshift=min_redshift,
         max_redshift_error=max_redshift_error,
@@ -163,6 +186,9 @@ def cli(
         cleaned_data=cleaned_data,
         output_table_format=output_table_format,
         random_seed=random_seed,
+        incompleteness_mode=incompleteness_mode,
+        m0_bounds=(m0_min, m0_max),
+        hist_bin_rule=hist_bin_rule,
         generate_eda=(not no_eda),
         generate_model_plots=(not no_model_plots),
     )

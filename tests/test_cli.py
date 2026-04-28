@@ -35,6 +35,8 @@ def test_cli_invokes_pipeline(monkeypatch) -> None:
             "--fixed-m0",
             "--n-bins",
             "12",
+            "--min-r-mag",
+            "0.0",
             "--z-bin-edges",
             "0.0,0.2,0.5",
             "--output-table-format",
@@ -45,6 +47,14 @@ def test_cli_invokes_pipeline(monkeypatch) -> None:
             "results_test/intermediate/cleaned_data.csv",
             "--random-seed",
             "13",
+            "--incompleteness-mode",
+            "fit-m0",
+            "--m0-min",
+            "16.0",
+            "--m0-max",
+            "20.0",
+            "--hist-bin-rule",
+            "sturges",
         ],
     )
 
@@ -56,11 +66,15 @@ def test_cli_invokes_pipeline(monkeypatch) -> None:
     assert called["highz_m0"] == 19.1
     assert called["use_adaptive_m0"] is False
     assert called["n_bins"] == 12
+    assert called["min_r_mag"] == 0.0
     assert called["z_bin_edges"] == "0.0,0.2,0.5"
     assert called["output_table_format"] == "csv"
     assert called["run_mode"] == "from-cleaned"
     assert called["cleaned_data"] == Path("results_test/intermediate/cleaned_data.csv")
     assert called["random_seed"] == 13
+    assert called["incompleteness_mode"] == "fit-m0"
+    assert called["m0_bounds"] == (16.0, 20.0)
+    assert called["hist_bin_rule"] == "sturges"
 
 
 @pytest.mark.parametrize(

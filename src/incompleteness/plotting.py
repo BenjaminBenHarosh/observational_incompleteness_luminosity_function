@@ -16,6 +16,18 @@ import numpy as np
 from .models import incomplete_schechter_mag_pdf, schechter_mag_pdf
 
 
+def resolve_hist_bins(values: np.ndarray, bin_rule: str | int = "sturges") -> int:
+    """Resolve histogram bin count using rule name or explicit integer."""
+    n = int(np.asarray(values).size)
+    if isinstance(bin_rule, int):
+        return max(1, bin_rule)
+    if bin_rule == "sturges":
+        if n <= 1:
+            return 1
+        return max(1, int(np.ceil(np.log2(n) + 1)))
+    raise ValueError(f"Unsupported histogram bin rule: {bin_rule}")
+
+
 def plot_bin_hist_with_fits(
     magnitudes: np.ndarray,
     alpha_plain: float,
@@ -27,13 +39,18 @@ def plot_bin_hist_with_fits(
     title: str,
     m_min: float = 11.0,
     m_max: float = 21.0,
+    hist_bin_rule: str | int = "sturges",
 ) -> None:
-    """Histogram of bin magnitudes with two fitted curves."""
+    """Histogram of bin magnitudes with two fitted curves and midpoint points."""
     output_path = Path(output_path)
     grid = np.linspace(m_min, m_max, 500)
+    n_bins = resolve_hist_bins(magnitudes, hist_bin_rule)
+    hist_density, hist_edges = np.histogram(magnitudes, bins=n_bins, range=(m_min, m_max), density=True)
+    hist_midpoints = 0.5 * (hist_edges[:-1] + hist_edges[1:])
 
     plt.figure(figsize=(7, 4.5))
-    plt.hist(magnitudes, bins=20, density=True, alpha=0.35, label="Data")
+    plt.hist(magnitudes, bins=n_bins, range=(m_min, m_max), density=True, alpha=0.25, label=f"Data histogram ({n_bins} bins)")
+    plt.plot(hist_midpoints, hist_density, "ko", markersize=3.0, label="Bin-point density")
     plt.plot(grid, schechter_mag_pdf(grid, alpha=alpha_plain, m_star=mstar_plain, m_min=m_min, m_max=m_max), label="Schechter fit")
     plt.plot(
         grid,
@@ -61,7 +78,11 @@ def plot_parameter_evolution(
 ) -> None:
     """Plot parameter as function of redshift with confidence intervals."""
     output_path = Path(output_path)
-    yerr = np.vstack([values - ci_low, ci_high - values])
+    # Numerical/bootstrapping noise can occasionally invert CI bounds.
+    # Matplotlib requires non-negative error bars.
+    lower = np.maximum(values - ci_low, 0.0)
+    upper = np.maximum(ci_high - values, 0.0)
+    yerr = np.vstack([lower, upper])
     plt.figure(figsize=(7, 4.5))
     plt.errorbar(z_centers, values, yerr=yerr, fmt="o-", capsize=4)
     plt.xlabel("Redshift")
@@ -80,10 +101,12 @@ def plot_eda_histogram(
     title: str,
     output_path: str | Path,
     bins: int = 20,
+    bin_rule: str | int | None = None,
 ) -> None:
     output_path = Path(output_path)
+    bins_to_use = resolve_hist_bins(values, bin_rule) if bin_rule is not None else bins
     plt.figure(figsize=(7, 4.5))
-    plt.hist(values, bins=bins, alpha=0.8)
+    plt.hist(values, bins=bins_to_use, alpha=0.8)
     plt.xlabel(xlabel)
     plt.ylabel("Count")
     plt.title(title)
