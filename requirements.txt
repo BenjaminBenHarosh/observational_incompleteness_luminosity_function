@@ -1,0 +1,11 @@
+numpy
+scipy
+matplotlib
+jupyter
+emcee
+corner
+click
+loguru
+pytest
+pandas
+pyarrow

@@ -1,0 +1,11 @@
+bin_index,z_low,z_high,n,alpha_plain,mstar_plain,alpha_inc,mstar_inc,alpha_plain_ci_low,alpha_plain_ci_high,mstar_plain_ci_low,mstar_plain_ci_high,alpha_inc_ci_low,alpha_inc_ci_high,mstar_inc_ci_low,mstar_inc_ci_high
+0,0.0,0.05,9372,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+1,0.05,0.1,25139,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+2,0.1,0.15000000000000002,22202,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+3,0.15000000000000002,0.2,10626,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+4,0.2,0.25,4917,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+5,0.25,0.30000000000000004,4035,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+6,0.30000000000000004,0.35000000000000003,4942,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+7,0.35000000000000003,0.4,5039,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+8,0.4,0.45,4470,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
+9,0.45,0.5,6301,-1.0,15.0,-1.0,15.0,nan,nan,nan,nan,nan,nan,nan,nan
