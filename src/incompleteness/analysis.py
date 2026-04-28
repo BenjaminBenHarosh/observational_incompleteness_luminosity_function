@@ -12,6 +12,7 @@ from .fitting import FitQuality, bootstrap_ci, fit_quality_metrics, fit_schechte
 from .io import load_cleaned_table, load_sdss_csv
 from .plotting import (
     plot_bin_hist_with_fits,
+    plot_combined_confidence_panels,
     plot_eda_histogram,
     plot_eda_scatter,
     plot_model_sweeps,
@@ -56,6 +57,11 @@ class BinSummary:
     rmse_inc: float
     delta_aic_inc_minus_plain: float
     delta_bic_inc_minus_plain: float
+    winner_aic: str
+    winner_bic: str
+    winner_ks: str
+    winner_rmse: str
+    aic_evidence: str
 
 
 def _adaptive_m0(z_mid: float, base_m0: float, highz_m0: float, threshold: float = 0.3) -> float:
@@ -86,6 +92,7 @@ def run_pipeline(
     incompleteness_mode: str = "adaptive",
     m0_bounds: tuple[float, float] = (15.0, 21.0),
     hist_bin_rule: str = "sturges",
+    show_progress: bool = True,
 ) -> list[BinSummary]:
     """Run full report-aligned pipeline and export tables/plots."""
     logger.info("Loading data from {}", data_csv)
@@ -115,7 +122,20 @@ def run_pipeline(
         z_clean = np.asarray(cleaned["redshift"], dtype=float)
         redshift_error_clean = np.asarray(cleaned["redshift_error"], dtype=float)
         logger.info("Loaded cleaned dataset from {}", cleaned_path)
-        outlier_counts = {}
+        qa_mask, qa_counts = _quality_mask(
+            r_mag_clean,
+            z_clean,
+            redshift_error_clean,
+            min_r_mag=min_r_mag,
+            max_r_mag=max_r_mag,
+            min_redshift=min_redshift,
+            max_redshift_error=max_redshift_error,
+        )
+        outlier_counts = qa_counts
+        r_mag_clean = r_mag_clean[qa_mask]
+        z_clean = z_clean[qa_mask]
+        redshift_error_clean = redshift_error_clean[qa_mask]
+        _log_quality_warnings(len(qa_mask), outlier_counts)
     else:
         data = load_sdss_csv(data_csv)
         r_mag = np.asarray(data["r_mag"], dtype=float)
@@ -153,22 +173,19 @@ def run_pipeline(
                 ]
             )
 
-        keep_r_min = r_mag >= min_r_mag
-        keep_r_max = r_mag <= max_r_mag
-        keep_z = redshift >= min_redshift
-        keep_zerr = redshift_error <= max_redshift_error
-        mask = keep_r_min & keep_r_max & keep_z & keep_zerr
-        outlier_counts = {
-            "removed_r_mag_lt_min": int((~keep_r_min).sum()),
-            "removed_r_mag_gt_max": int((~keep_r_max).sum()),
-            "removed_redshift_lt_min": int((~keep_z).sum()),
-            "removed_redshift_error_gt_max": int((~keep_zerr).sum()),
-            "removed_total": int((~mask).sum()),
-            "kept_total": int(mask.sum()),
-        }
+        mask, outlier_counts = _quality_mask(
+            r_mag,
+            redshift,
+            redshift_error,
+            min_r_mag=min_r_mag,
+            max_r_mag=max_r_mag,
+            min_redshift=min_redshift,
+            max_redshift_error=max_redshift_error,
+        )
         r_mag_clean = r_mag[mask]
         z_clean = redshift[mask]
         redshift_error_clean = redshift_error[mask]
+        _log_quality_warnings(len(r_mag), outlier_counts)
         logger.info("Quality filter kept {} / {} galaxies", len(r_mag_clean), len(r_mag))
 
         raw_summary = dataset_summary(
@@ -243,7 +260,16 @@ def run_pipeline(
 
     summaries: list[BinSummary] = []
 
-    for i, (mags, zvals, zerrs) in enumerate(zip(mag_subsets, z_subsets, zerr_subsets)):
+    bin_iterator = enumerate(zip(mag_subsets, z_subsets, zerr_subsets))
+    if show_progress:
+        try:
+            from tqdm.auto import tqdm
+
+            bin_iterator = enumerate(tqdm(list(zip(mag_subsets, z_subsets, zerr_subsets)), desc="Fitting redshift bins"))
+        except Exception:
+            pass
+
+    for i, (mags, zvals, zerrs) in bin_iterator:
         z_low, z_high = float(edges[i]), float(edges[i + 1])
         z_mid = (z_low + z_high) / 2.0
         if incompleteness_mode == "fixed":
@@ -269,8 +295,24 @@ def run_pipeline(
             fit_plain.success,
             fit_inc.success,
         )
-        ci_plain = bootstrap_ci(mags, with_incompleteness=False, m0=m0, n_boot=n_boot, random_seed=random_seed)
-        ci_inc = bootstrap_ci(mags, with_incompleteness=True, m0=m0, n_boot=n_boot, random_seed=random_seed)
+        ci_plain = bootstrap_ci(
+            mags,
+            with_incompleteness=False,
+            m0=m0,
+            n_boot=n_boot,
+            random_seed=random_seed,
+            show_progress=show_progress,
+            progress_desc=f"bootstrap bin {i:02d} plain",
+        )
+        ci_inc = bootstrap_ci(
+            mags,
+            with_incompleteness=True,
+            m0=m0,
+            n_boot=n_boot,
+            random_seed=random_seed,
+            show_progress=show_progress,
+            progress_desc=f"bootstrap bin {i:02d} inc",
+        )
         quality_plain = _safe_quality(
             mags,
             alpha=fit_plain.alpha,
@@ -301,6 +343,13 @@ def run_pipeline(
                 output_path=fits_dir / f"bin_{i:02d}_fit.png",
                 title=f"z in [{z_low:.2f}, {z_high:.2f}]  n={len(mags)}  m0={m0:.1f}",
                 hist_bin_rule=hist_bin_rule,
+                connect_bin_points=True,
+                show_bin_errorbars=True,
+                annotation_text=(
+                    f"alpha_p={fit_plain.alpha:.3f}, m*_p={fit_plain.m_star:.3f}\n"
+                    f"alpha_i={fit_inc.alpha:.3f}, m*_i={fit_inc.m_star:.3f}\n"
+                    f"m0={m0:.3f}, dAIC={quality_inc.aic - quality_plain.aic:.1f}, dBIC={quality_inc.bic - quality_plain.bic:.1f}"
+                ),
             )
 
         z_med, zerr_med = representative_bin_redshift_error(zvals, zerrs)
@@ -338,12 +387,18 @@ def run_pipeline(
                 rmse_inc=quality_inc.rmse_density,
                 delta_aic_inc_minus_plain=(quality_inc.aic - quality_plain.aic),
                 delta_bic_inc_minus_plain=(quality_inc.bic - quality_plain.bic),
+                winner_aic=("incomplete" if quality_inc.aic < quality_plain.aic else "plain"),
+                winner_bic=("incomplete" if quality_inc.bic < quality_plain.bic else "plain"),
+                winner_ks=("incomplete" if quality_inc.ks_stat < quality_plain.ks_stat else "plain"),
+                winner_rmse=("incomplete" if quality_inc.rmse_density < quality_plain.rmse_density else "plain"),
+                aic_evidence=_aic_evidence(quality_inc.aic - quality_plain.aic),
             )
         )
     created_outputs.extend(str(p) for p in _write_summary_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _write_confidence_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _write_fit_quality_tables(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _write_absolute_tables(output_dir, summaries, output_table_format))
+    created_outputs.extend(str(p) for p in _write_metric_aggregate_summary(output_dir, summaries, output_table_format))
     created_outputs.extend(str(p) for p in _plot_summary_parameters(output_dir, summaries))
     write_run_manifest(
         output_dir / "run_manifest.json",
@@ -364,6 +419,7 @@ def run_pipeline(
             "incompleteness_mode": incompleteness_mode,
             "m0_bounds": [float(m0_bounds[0]), float(m0_bounds[1])],
             "hist_bin_rule": hist_bin_rule,
+            "show_progress": show_progress,
         },
         outputs=created_outputs,
     )
@@ -419,9 +475,34 @@ def _write_fit_quality_tables(path: Path, summaries: list[BinSummary], table_for
                 "rmse_inc": r.rmse_inc,
                 "delta_aic_inc_minus_plain": r.delta_aic_inc_minus_plain,
                 "delta_bic_inc_minus_plain": r.delta_bic_inc_minus_plain,
+                "winner_aic": r.winner_aic,
+                "winner_bic": r.winner_bic,
+                "winner_ks": r.winner_ks,
+                "winner_rmse": r.winner_rmse,
+                "aic_evidence": r.aic_evidence,
             }
         )
     return write_rows(path / "bin_fit_quality_summary", rows, table_format)
+
+
+def _write_metric_aggregate_summary(path: Path, summaries: list[BinSummary], table_format: str) -> list[Path]:
+    wins = {
+        "winner_aic_incomplete": int(sum(r.winner_aic == "incomplete" for r in summaries)),
+        "winner_bic_incomplete": int(sum(r.winner_bic == "incomplete" for r in summaries)),
+        "winner_ks_incomplete": int(sum(r.winner_ks == "incomplete" for r in summaries)),
+        "winner_rmse_incomplete": int(sum(r.winner_rmse == "incomplete" for r in summaries)),
+        "n_bins": int(len(summaries)),
+    }
+    deltas_aic = np.array([r.delta_aic_inc_minus_plain for r in summaries], dtype=float)
+    deltas_bic = np.array([r.delta_bic_inc_minus_plain for r in summaries], dtype=float)
+    wins["delta_aic_mean"] = float(np.nanmean(deltas_aic))
+    wins["delta_aic_median"] = float(np.nanmedian(deltas_aic))
+    wins["delta_bic_mean"] = float(np.nanmean(deltas_bic))
+    wins["delta_bic_median"] = float(np.nanmedian(deltas_bic))
+    write_json(path / "fit_quality_aggregate.json", wins)
+    created = [path / "fit_quality_aggregate.json"]
+    created.extend(write_rows(path / "fit_quality_aggregate", [wins], table_format))
+    return created
 
 
 def _safe_quality(
@@ -568,5 +649,80 @@ def _plot_summary_parameters(output_dir: Path, summaries: list[BinSummary]) -> l
         title="M_star vs redshift (incompleteness corrected, absolute magnitude)",
     )
     created.append(output_dir / "mstar_absolute_vs_z_incomplete.png")
+
+    plot_combined_confidence_panels(
+        z_centers,
+        plain_alpha,
+        plain_alpha_lo,
+        plain_alpha_hi,
+        inc_alpha,
+        inc_alpha_lo,
+        inc_alpha_hi,
+        ylabel="alpha",
+        output_path=output_dir / "alpha_ci_combined.png",
+        title="alpha with 90% confidence interval",
+    )
+    created.append(output_dir / "alpha_ci_combined.png")
+    plot_combined_confidence_panels(
+        z_centers,
+        plain_m,
+        plain_m_lo,
+        plain_m_hi,
+        inc_m,
+        inc_m_lo,
+        inc_m_hi,
+        ylabel="m_star",
+        output_path=output_dir / "mstar_ci_combined.png",
+        title="m_star with 90% confidence interval",
+    )
+    created.append(output_dir / "mstar_ci_combined.png")
     return created
+
+
+def _quality_mask(
+    r_mag: np.ndarray,
+    redshift: np.ndarray,
+    redshift_error: np.ndarray,
+    *,
+    min_r_mag: float,
+    max_r_mag: float,
+    min_redshift: float,
+    max_redshift_error: float,
+) -> tuple[np.ndarray, dict[str, int]]:
+    finite_all = np.isfinite(r_mag) & np.isfinite(redshift) & np.isfinite(redshift_error)
+    keep_r_min = r_mag >= min_r_mag
+    keep_r_max = r_mag <= max_r_mag
+    keep_z = redshift >= min_redshift
+    keep_zerr_max = redshift_error <= max_redshift_error
+    keep_zerr_min = redshift_error >= 0.0
+    mask = finite_all & keep_r_min & keep_r_max & keep_z & keep_zerr_min & keep_zerr_max
+    outlier_counts = {
+        "removed_non_finite": int((~finite_all).sum()),
+        "removed_r_mag_lt_min": int((~keep_r_min).sum()),
+        "removed_r_mag_gt_max": int((~keep_r_max).sum()),
+        "removed_redshift_lt_min": int((~keep_z).sum()),
+        "removed_redshift_error_lt_zero": int((~keep_zerr_min).sum()),
+        "removed_redshift_error_gt_max": int((~keep_zerr_max).sum()),
+        "removed_total": int((~mask).sum()),
+        "kept_total": int(mask.sum()),
+    }
+    return mask, outlier_counts
+
+
+def _log_quality_warnings(n_rows: int, counts: dict[str, int]) -> None:
+    removed = int(counts.get("removed_total", 0))
+    frac = (removed / max(n_rows, 1)) * 100.0
+    if frac > 5.0:
+        logger.warning("High row rejection rate during cleaning: {:.2f}% removed", frac)
+
+
+def _aic_evidence(delta_aic_inc_minus_plain: float) -> str:
+    d = -float(delta_aic_inc_minus_plain)  # positive means incomplete better
+    if d < 2.0:
+        return "weak"
+    if d < 7.0:
+        return "moderate"
+    if d < 10.0:
+        return "strong"
+    return "very_strong"
 

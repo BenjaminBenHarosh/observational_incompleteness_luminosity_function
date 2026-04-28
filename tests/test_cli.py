@@ -55,6 +55,7 @@ def test_cli_invokes_pipeline(monkeypatch) -> None:
             "20.0",
             "--hist-bin-rule",
             "sturges",
+            "--no-progress",
         ],
     )
 
@@ -75,6 +76,7 @@ def test_cli_invokes_pipeline(monkeypatch) -> None:
     assert called["incompleteness_mode"] == "fit-m0"
     assert called["m0_bounds"] == (16.0, 20.0)
     assert called["hist_bin_rule"] == "sturges"
+    assert called["show_progress"] is False
 
 
 @pytest.mark.parametrize(

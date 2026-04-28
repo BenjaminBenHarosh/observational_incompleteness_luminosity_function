@@ -163,6 +163,8 @@ def bootstrap_ci(
     n_boot: int = 200,
     ci_level: float = 0.90,
     random_seed: int = 7,
+    show_progress: bool = False,
+    progress_desc: str | None = None,
 ) -> dict[str, tuple[float, float]]:
     """Bootstrap confidence intervals for alpha and m_star."""
     rng = np.random.default_rng(random_seed)
@@ -172,7 +174,16 @@ def bootstrap_ci(
     if len(magnitudes) < 5:
         return {"alpha": (np.nan, np.nan), "m_star": (np.nan, np.nan)}
 
-    for _ in range(n_boot):
+    iterator = range(n_boot)
+    if show_progress:
+        try:
+            from tqdm.auto import tqdm
+
+            iterator = tqdm(iterator, desc=progress_desc or "bootstrap", leave=False)
+        except Exception:
+            pass
+
+    for _ in iterator:
         sample = rng.choice(magnitudes, size=len(magnitudes), replace=True)
         fit = fit_schechter_bin(sample, with_incompleteness=with_incompleteness, m0=m0)
         if fit.success:

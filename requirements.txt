@@ -9,3 +9,4 @@ loguru
 pytest
 pandas
 pyarrow
+tqdm

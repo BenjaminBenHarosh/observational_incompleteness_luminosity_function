@@ -21,12 +21,14 @@ def filter_assignment_quality(
     - r_mag >= min_r_mag
     - r_mag <= 21
     - redshift >= 0.01
+    - redshift_error >= 0
     - redshift_error <= max_redshift_error
     """
     return (
         (r_mag >= min_r_mag)
         & (r_mag <= max_r_mag)
         & (redshift >= min_redshift)
+        & (redshift_error >= 0.0)
         & (redshift_error <= max_redshift_error)
     )
 

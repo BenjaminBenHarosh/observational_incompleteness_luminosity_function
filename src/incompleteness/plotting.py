@@ -40,26 +40,57 @@ def plot_bin_hist_with_fits(
     m_min: float = 11.0,
     m_max: float = 21.0,
     hist_bin_rule: str | int = "sturges",
+    connect_bin_points: bool = True,
+    show_bin_errorbars: bool = True,
+    annotation_text: str | None = None,
 ) -> None:
     """Histogram of bin magnitudes with two fitted curves and midpoint points."""
     output_path = Path(output_path)
     grid = np.linspace(m_min, m_max, 500)
     n_bins = resolve_hist_bins(magnitudes, hist_bin_rule)
     hist_density, hist_edges = np.histogram(magnitudes, bins=n_bins, range=(m_min, m_max), density=True)
+    hist_counts, _ = np.histogram(magnitudes, bins=hist_edges)
     hist_midpoints = 0.5 * (hist_edges[:-1] + hist_edges[1:])
+    widths = np.diff(hist_edges)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hist_err = np.sqrt(hist_counts) / (max(len(magnitudes), 1) * widths)
+    hist_err = np.where(np.isfinite(hist_err), hist_err, 0.0)
 
     plt.figure(figsize=(7, 4.5))
-    plt.hist(magnitudes, bins=n_bins, range=(m_min, m_max), density=True, alpha=0.25, label=f"Data histogram ({n_bins} bins)")
-    plt.plot(hist_midpoints, hist_density, "ko", markersize=3.0, label="Bin-point density")
-    plt.plot(grid, schechter_mag_pdf(grid, alpha=alpha_plain, m_star=mstar_plain, m_min=m_min, m_max=m_max), label="Schechter fit")
+    plt.hist(
+        magnitudes,
+        bins=n_bins,
+        range=(m_min, m_max),
+        density=True,
+        alpha=0.25,
+        label=f"Histogram (Sturges: {n_bins} bins)" if hist_bin_rule == "sturges" else f"Histogram ({n_bins} bins)",
+    )
+    if connect_bin_points:
+        plt.plot(hist_midpoints, hist_density, "k.-", linewidth=1.0, markersize=4.0, label="Bin-point density")
+    else:
+        plt.plot(hist_midpoints, hist_density, "ko", markersize=3.0, label="Bin-point density")
+    if show_bin_errorbars:
+        plt.errorbar(hist_midpoints, hist_density, yerr=hist_err, fmt="none", ecolor="black", alpha=0.45, capsize=2)
+    plt.plot(grid, schechter_mag_pdf(grid, alpha=alpha_plain, m_star=mstar_plain, m_min=m_min, m_max=m_max), label="MLE plain")
     plt.plot(
         grid,
         incomplete_schechter_mag_pdf(grid, alpha=alpha_inc, m_star=mstar_inc, m0=m0, m_min=m_min, m_max=m_max),
-        label="Incompleteness-corrected fit",
+        label="MLE incomplete",
     )
     plt.xlabel("Apparent magnitude r")
     plt.ylabel("Density")
     plt.title(title)
+    if annotation_text:
+        plt.text(
+            0.02,
+            0.98,
+            annotation_text,
+            transform=plt.gca().transAxes,
+            ha="left",
+            va="top",
+            fontsize=8,
+            bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.75, "edgecolor": "0.7"},
+        )
     plt.legend()
     plt.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,6 +123,38 @@ def plot_parameter_evolution(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(output_path, dpi=160)
     plt.close()
+
+
+def plot_combined_confidence_panels(
+    z_centers: np.ndarray,
+    plain_values: np.ndarray,
+    plain_ci_low: np.ndarray,
+    plain_ci_high: np.ndarray,
+    inc_values: np.ndarray,
+    inc_ci_low: np.ndarray,
+    inc_ci_high: np.ndarray,
+    *,
+    ylabel: str,
+    output_path: str | Path,
+    title: str,
+) -> None:
+    """Create report-style two-panel confidence figure (plain vs incompleteness)."""
+    output_path = Path(output_path)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharex=True)
+    for ax, vals, low, high, panel_title in [
+        (axes[0], plain_values, plain_ci_low, plain_ci_high, "Plain Schechter"),
+        (axes[1], inc_values, inc_ci_low, inc_ci_high, "Incompleteness-corrected"),
+    ]:
+        ax.plot(z_centers, vals, "o-", linewidth=1.5, markersize=3)
+        ax.fill_between(z_centers, low, high, alpha=0.2)
+        ax.set_xlabel("Redshift (z)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(panel_title)
+    fig.suptitle(title)
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=160)
+    plt.close(fig)
 
 
 def plot_eda_histogram(

@@ -126,6 +126,7 @@ def _configure_logging(verbose: bool) -> None:
 )
 @click.option("--no-eda", is_flag=True, default=False, help="Skip EDA plot generation.")
 @click.option("--no-model-plots", is_flag=True, default=False, help="Skip model sweep plot generation.")
+@click.option("--progress/--no-progress", default=True, show_default=True, help="Show progress bars during fitting.")
 def cli(
     data: Path,
     output: Path,
@@ -152,6 +153,7 @@ def cli(
     hist_bin_rule: str,
     no_eda: bool,
     no_model_plots: bool,
+    progress: bool,
 ) -> None:
     _configure_logging(verbose)
     logger.info("Starting incompleteness pipeline")
@@ -191,6 +193,7 @@ def cli(
         hist_bin_rule=hist_bin_rule,
         generate_eda=(not no_eda),
         generate_model_plots=(not no_model_plots),
+        show_progress=progress,
     )
     successful = sum(int(not (s.alpha_plain != s.alpha_plain or s.alpha_inc != s.alpha_inc)) for s in summaries)
     logger.info("Completed pipeline. Bins processed: {}; bins with fitted parameters: {}.", len(summaries), successful)

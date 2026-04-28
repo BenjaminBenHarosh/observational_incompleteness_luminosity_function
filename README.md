@@ -39,12 +39,17 @@ It is based on coursework material and includes:
    - `PYTHONPATH=src python -m incompleteness --run-mode from-cleaned --cleaned-data results/intermediate/cleaned_data.parquet`
 6. Optional incompleteness fit mode with free per-bin `m0`:
    - `PYTHONPATH=src python -m incompleteness --incompleteness-mode fit-m0 --m0-min 15.0 --m0-max 21.0`
+7. Optional progress control for long runs:
+   - default with bars: `--progress`
+   - quiet mode: `--no-progress`
 6. Main outputs include:
    - `eda/` plots before/after filtering
    - `models/` parameter-sweep model plots
    - `fits/` per-redshift-bin fit overlays
    - `summaries/raw_summary.json` and `summaries/cleaned_summary.json`
    - `bin_fit_summary.{csv,parquet}`, `bin_confidence_summary.{csv,parquet}`, `bin_fit_quality_summary.{csv,parquet}`, `bin_absolute_summary.{csv,parquet}`
+   - `fit_quality_aggregate.{json,csv,parquet}` (model-comparison summary)
+   - `alpha_ci_combined.png` and `mstar_ci_combined.png` (report-style 90% CI panels)
    - `run_manifest.json`
    - fit overlays use Sturges histogram bins by default for report-style visualization
 7. Run the test suite:
@@ -76,3 +81,4 @@ It is based on coursework material and includes:
   - incompleteness-corrected Schechter
 - Bootstrap confidence intervals for `alpha` and `m_star`.
 - Optional adaptive incompleteness (`m0=17.6` baseline and `m0=19.1` for `z > 0.3`) matching the report discussion.
+- Fit diagnostics include AIC/BIC/KS/RMSE and per-bin winner labels for plain vs incompleteness-corrected models.

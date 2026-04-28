@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.integrate import quad
 
+from incompleteness.analysis import _aic_evidence
 from incompleteness.fitting import fit_quality_metrics, fit_schechter_bin_with_m0
 from incompleteness.models import completeness_probability, incomplete_schechter_mag_pdf, schechter_mag_pdf
 from incompleteness.plotting import resolve_hist_bins
@@ -65,3 +66,9 @@ def test_fit_schechter_bin_with_m0_returns_bounded_m0() -> None:
 def test_sturges_bin_rule_produces_positive_bin_count() -> None:
     bins = resolve_hist_bins(np.arange(1, 129), "sturges")
     assert bins > 0
+
+
+def test_aic_evidence_labels() -> None:
+    assert _aic_evidence(-12.0) == "very_strong"
+    assert _aic_evidence(-5.0) == "moderate"
+    assert _aic_evidence(-1.0) == "weak"

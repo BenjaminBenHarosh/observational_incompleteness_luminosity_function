@@ -46,11 +46,13 @@
   "label": "raw",
   "n_rows": 100000,
   "outlier_counts": {
-    "kept_total": 97014,
+    "kept_total": 97010,
+    "removed_non_finite": 0,
     "removed_r_mag_gt_max": 2248,
     "removed_r_mag_lt_min": 30,
     "removed_redshift_error_gt_max": 80,
+    "removed_redshift_error_lt_zero": 6,
     "removed_redshift_lt_min": 1019,
-    "removed_total": 2986
+    "removed_total": 2990
   }
 }

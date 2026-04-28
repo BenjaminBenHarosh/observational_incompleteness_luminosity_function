@@ -12,7 +12,7 @@ from incompleteness.utils import (
 def test_filter_assignment_quality_applies_all_rules() -> None:
     r_mag = np.array([20.0, 21.1, -0.5, 20.5])
     redshift = np.array([0.02, 0.03, 0.009, 0.2])
-    redshift_error = np.array([1e-4, 1e-4, 1e-4, 2e-3])
+    redshift_error = np.array([1e-4, -1e-4, 1e-4, 2e-3])
     mask = filter_assignment_quality(r_mag, redshift, redshift_error, min_r_mag=0.0, max_redshift_error=0.001)
     assert mask.tolist() == [True, False, False, False]
 
